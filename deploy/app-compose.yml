@@ -1,0 +1,63 @@
+name: aippt-app
+
+x-backend: &backend
+  image: aippt-backend:server
+  build:
+    context: ./backend
+    dockerfile: Dockerfile.server
+  env_file: ./.env
+  restart: unless-stopped
+  volumes:
+    - ./shared:/shared:ro
+    - app_storage:/app/var/storage
+  networks: [infra]
+  logging:
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  api:
+    <<: *backend
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:39800/api/v1/health', timeout=5)); assert d['database']=='ok' and d['redis']=='ok'"
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
+
+  worker:
+    <<: *backend
+    command: ["arq", "app.worker.settings.WorkerSettings"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "arq", "app.worker.settings.WorkerSettings", "--check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  web:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:39880:80"
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [infra]
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  app_storage:
+
+networks:
+  infra:
+    external: true
+    name: aippt-infra

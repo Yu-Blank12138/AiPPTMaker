@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+var/
+__pycache__/
+.venv/
+*.pyc
